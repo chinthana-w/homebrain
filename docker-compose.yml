@@ -67,6 +67,16 @@ services:
       - dnsmasq-config:/etc/dnsmasq.d
     restart: unless-stopped
 
+  homebrain-proxy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - homebrain
+    restart: unless-stopped
+
 volumes:
   jellyfin-config:
   jellyfin-cache:
