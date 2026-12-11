@@ -95,7 +95,15 @@ class SourceValidationTests(unittest.TestCase):
 
     def test_traffic_fetch_formats_one_nearby_segment(self) -> None:
         with (
-            patch.dict(os.environ, {"HOMEBRAIN_TRAFFIC_API_KEY": "traffic-key"}),
+            patch.dict(
+                os.environ,
+                {
+                    "HOMEBRAIN_TRAFFIC_API_KEY": "traffic-key",
+                    "HOMEBRAIN_WEATHER_LOCATION": "Example City",
+                    "HOMEBRAIN_WEATHER_LATITUDE": "1.25",
+                    "HOMEBRAIN_WEATHER_LONGITUDE": "-2.5",
+                },
+            ),
             patch(
                 "homebrain.agent._read_provider_json",
                 return_value={
@@ -284,15 +292,15 @@ class SourceValidationTests(unittest.TestCase):
 
     def test_github_token_is_sent_only_as_a_bearer_header(self) -> None:
         with (
-            patch.dict(os.environ, {"HOMEBRAIN_GITHUB_TOKEN": "ghp_private"}),
+            patch.dict(os.environ, {"HOMEBRAIN_GITHUB_TOKEN": "test-github-token"}),
             patch("homebrain.agent._read_provider_json", return_value=[]) as provider_request,
         ):
             _github_request("https://api.github.com/repos/octo/homebrain/issues")
 
         request = provider_request.call_args.args[0]
         self.assertEqual(request.get_method(), "GET")
-        self.assertEqual(request.get_header("Authorization"), "Bearer ghp_private")
-        self.assertNotIn("ghp_private", request.full_url)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-github-token")
+        self.assertNotIn("test-github-token", request.full_url)
 
     def test_dashboard_output_is_validated_and_bounded(self) -> None:
         result = _validate_dashboard(
@@ -324,14 +332,29 @@ class SourceValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, f"maximum of {MAX_SOURCES}"):
                 store.add_source("Extra note", "text", "Another note.")
 
-    def test_weather_defaults_to_austin_in_central_time_and_fahrenheit(self) -> None:
+    def test_weather_is_unconfigured_until_a_home_location_is_set(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "HOMEBRAIN_WEATHER_LOCATION": "",
+                "HOMEBRAIN_WEATHER_LATITUDE": "",
+                "HOMEBRAIN_WEATHER_LONGITUDE": "",
+                "HOMEBRAIN_WEATHER_TIMEZONE": "",
+                "HOMEBRAIN_TRAFFIC_API_KEY": "traffic-key",
+            },
+        ):
+            self.assertIsNone(load_weather_config())
+            with self.assertRaisesRegex(ValueError, "not configured"):
+                _fetch_traffic_source("home")
+
+    def test_weather_uses_configured_location_and_defaults_timezone_to_utc(self) -> None:
         with patch.dict(
             os.environ,
             {
                 "HOMEBRAIN_WEATHER_LOCATION": "Example City",
                 "HOMEBRAIN_WEATHER_LATITUDE": "1.25",
                 "HOMEBRAIN_WEATHER_LONGITUDE": "-2.5",
-                "HOMEBRAIN_WEATHER_TIMEZONE": "UTC",
+                "HOMEBRAIN_WEATHER_TIMEZONE": "",
             },
         ):
             location, url = load_weather_config()
@@ -341,6 +364,17 @@ class SourceValidationTests(unittest.TestCase):
         self.assertEqual(query["longitude"], ["-2.5"])
         self.assertEqual(query["timezone"], ["UTC"])
         self.assertEqual(query["temperature_unit"], ["fahrenheit"])
+
+    def test_partial_home_location_is_rejected(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "HOMEBRAIN_WEATHER_LOCATION": "Example City",
+                "HOMEBRAIN_WEATHER_LATITUDE": "",
+                "HOMEBRAIN_WEATHER_LONGITUDE": "",
+            },
+        ), self.assertRaisesRegex(ValueError, "not configured"):
+            load_weather_config()
 
     def test_analysis_interval_defaults_to_fifteen_minutes(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
@@ -451,6 +485,10 @@ class AnalysisAgentTests(unittest.TestCase):
         for source_id, name, source_type, value, seed_key in configs:
             self.store.ensure_builtin_source(source_id, source_type, name, value, seed_key)
         self.assertNotIn(NEWS_SOURCE_ID, {source["id"] for source in self.store.list_sources()})
+
+    def test_location_feeds_are_not_seeded_without_a_home_location(self) -> None:
+        configs = load_builtin_source_configs("")
+        self.assertEqual([item[2] for item in configs], ["stocks"])
 
     def test_run_analyzes_sources_and_persists_dashboard(self) -> None:
         self.store.add_source("Kitchen sensor", "text", "Temperature is 21 C.")

@@ -22,6 +22,10 @@ from homebrain.server import (
 class LoadModulesTests(unittest.TestCase):
     def tearDown(self) -> None:
         os.environ.pop("HOMEBRAIN_MODULES_JSON", None)
+        os.environ.pop("LLAMA_CPP_PORT", None)
+        os.environ.pop("LLAMA_CPP_PUBLISH_PORT", None)
+        os.environ.pop("JELLYFIN_PUBLISH_PORT", None)
+        os.environ.pop("PIHOLE_PUBLISH_PORT", None)
 
     def test_defaults_are_present(self) -> None:
         modules = load_modules()
@@ -54,6 +58,25 @@ class LoadModulesTests(unittest.TestCase):
                 os.environ, {"HOMEBRAIN_MODULES_JSON": json.dumps([item])}
             ), self.assertRaises(ValueError):
                 load_modules()
+
+    def test_published_ports_follow_environment(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "LLAMA_CPP_PORT": "18080",
+                "LLAMA_CPP_PUBLISH_PORT": "18081",
+                "JELLYFIN_PUBLISH_PORT": "19096",
+                "PIHOLE_PUBLISH_PORT": "18082",
+            },
+        ):
+            modules = {module["id"]: module for module in load_modules()}
+        self.assertEqual(modules["llm"]["endpoint"], "http://llama-cpp:18080/v1")
+        self.assertEqual(modules["llm"]["public_port"], 18081)
+        self.assertEqual(modules["jellyfin"]["public_port"], 19096)
+        self.assertEqual(modules["jellyfin"]["endpoint"], "http://jellyfin:8096")
+        self.assertEqual(modules["pihole"]["public_port"], 18082)
+        with patch.dict(os.environ, {"JELLYFIN_PUBLISH_PORT": "nope"}), self.assertRaises(ValueError):
+            load_modules()
 
 
 class BridgeTests(unittest.TestCase):

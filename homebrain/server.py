@@ -74,7 +74,7 @@ def _public_source(source: dict[str, Any]) -> dict[str, Any]:
     elif source["type"] == "news":
         result["location"] = f"News · {source['value']}"
     elif source["type"] == "events":
-        home_location = os.getenv("HOMEBRAIN_WEATHER_LOCATION", "Example City").strip()
+        home_location = os.getenv("HOMEBRAIN_WEATHER_LOCATION", "").strip() or "home"
         result["location"] = f"Within {source['value']} mi of {home_location}"
     else:
         result["location"] = "Text note"
@@ -294,12 +294,16 @@ def run() -> None:
     host = os.getenv("HOMEBRAIN_HOST", "0.0.0.0")
     port = int(os.getenv("HOMEBRAIN_PORT", "8787"))
     api_base, model, interval, database_path = load_agent_config()
-    weather_location, weather_url = load_weather_config()
+    weather = load_weather_config()
 
     server = HomebrainHTTPServer((host, port), HomebrainHandler)
     server.modules = load_modules()  # type: ignore[attr-defined]
     server.store = DashboardStore(database_path)  # type: ignore[attr-defined]
-    server.store.ensure_weather_source(weather_location, weather_url)  # type: ignore[attr-defined]
+    if weather is None:
+        weather_location = ""
+    else:
+        weather_location, weather_url = weather
+        server.store.ensure_weather_source(weather_location, weather_url)  # type: ignore[attr-defined]
     for source_id, name, source_type, value, seed_key in load_builtin_source_configs(
         weather_location
     ):
