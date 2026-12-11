@@ -19,17 +19,26 @@ set -euo pipefail
 dotenv_value() {
   local key="$1"
   local file="$2"
-  local line rest value
+  local line name rest value
   [ -f "$file" ] || return 1
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line#"${line%%[![:space:]]*}"}"
     case "$line" in
       ""|\#*) continue ;;
     esac
+    # Compose allows an export prefix and whitespace around "=".
     case "$line" in
-      "${key}"=*) rest="${line#"${key}"=}" ;;
+      export\ *) line="${line#export }" ; line="${line#"${line%%[![:space:]]*}"}" ;;
+    esac
+    case "$line" in
+      *=*) ;;
       *) continue ;;
     esac
+    name="${line%%=*}"
+    rest="${line#*=}"
+    name="${name%"${name##*[![:space:]]}"}"
+    [ "$name" = "$key" ] || continue
+    rest="${rest#"${rest%%[![:space:]]*}"}"
     rest="${rest%"${rest##*[![:space:]]}"}"
     if [ "${rest#\"}" != "$rest" ]; then
       value="${rest#\"}"

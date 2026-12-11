@@ -53,6 +53,18 @@ class PublishPortTests(unittest.TestCase):
         self.assertEqual(result.stdout, "18081\n")
         self.assertNotIn(SECRET, result.stdout + result.stderr)
 
+    def test_compose_whitespace_around_equals_is_read(self) -> None:
+        checkout = Path(self.tempdir)
+        checkout.joinpath(".env").write_text(
+            f"HOMEBRAIN_API_TOKEN={SECRET}\n"
+            "export HOMEBRAIN_PUBLISH_PORT = 19096\n",
+            encoding="utf-8",
+        )
+        result = self._port(checkout)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "19096\n")
+        self.assertNotIn(SECRET, result.stdout + result.stderr)
+
     def test_empty_port_falls_back_to_the_compose_default(self) -> None:
         checkout = Path(self.tempdir)
         checkout.joinpath(".env").write_text(
