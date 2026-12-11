@@ -48,11 +48,18 @@ jobs:
           bash scripts/deploy.sh "$HOMEBRAIN_CHECKOUT_PATH"
 
       - name: Health check
+        env:
+          HOMEBRAIN_CHECKOUT_PATH: ${{ vars.HOMEBRAIN_CHECKOUT_PATH }}
         run: |
-          port="${HOMEBRAIN_PUBLISH_PORT:-8787}"
+          if [ -z "${HOMEBRAIN_CHECKOUT_PATH}" ]; then
+            echo "::error::Set the HOMEBRAIN_CHECKOUT_PATH repository variable to the checkout on the home server (<checkout-path>)."
+            exit 1
+          fi
+          cd "$HOMEBRAIN_CHECKOUT_PATH"
+          port="$(bash scripts/deploy.sh --print-publish-port "$HOMEBRAIN_CHECKOUT_PATH")"
           url="http://127.0.0.1:${port}/api/v1/health"
           for i in $(seq 1 30); do
-            if curl --fail --silent "$url"; then
+            if curl --fail --silent --output /dev/null "$url"; then
               echo "Homebrain is healthy."
               exit 0
             fi

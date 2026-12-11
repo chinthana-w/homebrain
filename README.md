@@ -31,8 +31,8 @@ Published host ports are set in `.env` (see `.env.example`). Leave a variable em
 
 | Variable | What it publishes |
 |---|---|
-| `HOMEBRAIN_PUBLISH_PORT` | Homebrain web/API gateway. `<HOMEBRAIN_PORT>` in examples below is this value. |
-| `HOMEBRAIN_PORT` | Port the Homebrain process binds inside its container. |
+| `HOMEBRAIN_PUBLISH_PORT` | Homebrain web/API gateway on the host. The Compose dashboard URL uses this port. |
+| `HOMEBRAIN_PORT` | Port the Homebrain process binds inside its container. The local `python -m homebrain.server` URL uses this port. |
 | `LLAMA_CPP_PUBLISH_PORT` | Local LLM (llama.cpp OpenAI-compatible API) on the host. |
 | `LLAMA_CPP_PORT` | Port llama.cpp binds inside its container. |
 | `JELLYFIN_PUBLISH_PORT` | Jellyfin web UI. |
@@ -41,7 +41,7 @@ Published host ports are set in `.env` (see `.env.example`). Leave a variable em
 | `PIHOLE_DNS_PORT` | Pi-hole DNS (`tcp` and `udp`). |
 | `HOMEBRAIN_PROXY_PUBLISH_PORT` | LAN-only Caddy reverse proxy. |
 
-Open `http://<lan-host>:<HOMEBRAIN_PORT>` to use the dashboard. `<lan-host>` is the server's address on your Wi-Fi LAN. Market quotes are seeded on first start. Weather, traffic, news, and events are seeded only after you set `HOMEBRAIN_WEATHER_LOCATION`, `HOMEBRAIN_WEATHER_LATITUDE`, and `HOMEBRAIN_WEATHER_LONGITUDE` together in `.env`. Add a text
+Open `http://<lan-host>:<HOMEBRAIN_PUBLISH_PORT>` to use the dashboard. `<lan-host>` is the server's address on your Wi-Fi LAN. `<HOMEBRAIN_PUBLISH_PORT>` is the host port from `.env`; when that variable is empty, Compose publishes the default in `docker-compose.yml`. Market quotes are seeded on first start. Weather, traffic, news, and events are seeded only after you set `HOMEBRAIN_WEATHER_LOCATION`, `HOMEBRAIN_WEATHER_LATITUDE`, and `HOMEBRAIN_WEATHER_LONGITUDE` together in `.env`. Add a text
 note, read-only HTTP(S) endpoint, or configure the Gmail/GitHub connectors below in
 **Data sources**. The agent analyzes enabled
 sources every 15 minutes by default; **Analyze now** starts an on-demand run. Its latest

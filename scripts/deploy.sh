@@ -13,9 +13,81 @@
 
 set -euo pipefail
 
+# Read one KEY from a dotenv file. Does not source the file and does not
+# execute values, so command substitutions and other shell syntax stay text.
+# Prints the raw value, or nothing and returns 1 when the key is absent or empty.
+dotenv_value() {
+  local key="$1"
+  local file="$2"
+  local line name rest value
+  [ -f "$file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in
+      ""|\#*) continue ;;
+    esac
+    # Compose allows an export prefix and whitespace around "=".
+    case "$line" in
+      export\ *) line="${line#export }" ; line="${line#"${line%%[![:space:]]*}"}" ;;
+    esac
+    case "$line" in
+      *=*) ;;
+      *) continue ;;
+    esac
+    name="${line%%=*}"
+    rest="${line#*=}"
+    name="${name%"${name##*[![:space:]]}"}"
+    [ "$name" = "$key" ] || continue
+    rest="${rest#"${rest%%[![:space:]]*}"}"
+    rest="${rest%"${rest##*[![:space:]]}"}"
+    if [ "${rest#\"}" != "$rest" ]; then
+      value="${rest#\"}"
+      value="${value%%\"*}"
+    elif [ "${rest#\'}" != "$rest" ]; then
+      value="${rest#\'}"
+      value="${value%%\'*}"
+    else
+      value="${rest%%[[:space:]]#*}"
+      value="${value%"${value##*[![:space:]]}"}"
+    fi
+    [ -n "$value" ] || return 1
+    printf '%s\n' "$value"
+    return 0
+  done < "$file"
+  return 1
+}
+
+# Host port for the dashboard. Prefer the process environment, then the
+# checkout .env, then the Compose default. Never prints other .env values.
+publish_port() {
+  local checkout="$1"
+  local port="${HOMEBRAIN_PUBLISH_PORT:-}"
+  if [ -z "$port" ]; then
+    port="$(dotenv_value HOMEBRAIN_PUBLISH_PORT "$checkout/.env" || true)"
+  fi
+  if [ -z "$port" ]; then
+    port=8787
+  fi
+  case "$port" in
+    ''|*[!0-9]*)
+      echo "ERROR: HOMEBRAIN_PUBLISH_PORT must be an integer from 1 to 65535." >&2
+      exit 1
+      ;;
+  esac
+  if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+    echo "ERROR: HOMEBRAIN_PUBLISH_PORT must be an integer from 1 to 65535." >&2
+    exit 1
+  fi
+  printf '%s\n' "$port"
+}
+
+if [ "${1:-}" = "--print-publish-port" ]; then
+  checkout="${2:-${HOMEBRAIN_CHECKOUT_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}}"
+  publish_port "$checkout"
+  exit 0
+fi
+
 REPO_DIR="${1:-${HOMEBRAIN_CHECKOUT_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}}"
-# HOMEBRAIN_PUBLISH_PORT is the host port from .env. Compose's default applies when it is unset.
-HEALTH_URL="${HOMEBRAIN_HEALTH_URL:-http://127.0.0.1:${HOMEBRAIN_PUBLISH_PORT:-8787}/api/v1/health}"
 WAIT_SECONDS="${HOMEBRAIN_HEALTH_WAIT_SECONDS:-120}"
 
 echo "Deploying Homebrain from: $REPO_DIR"
@@ -46,7 +118,14 @@ echo "Starting Docker stack..."
 docker compose up -d
 
 # --- Wait for health ------------------------------------------------
-echo "Waiting for $HEALTH_URL (up to ${WAIT_SECONDS}s)..."
+# Resolve after the checkout is current, so the host port matches Compose.
+if [ -n "${HOMEBRAIN_HEALTH_URL:-}" ]; then
+  HEALTH_URL="$HOMEBRAIN_HEALTH_URL"
+else
+  PUBLISH_PORT="$(publish_port "$REPO_DIR")"
+  HEALTH_URL="http://127.0.0.1:${PUBLISH_PORT}/api/v1/health"
+fi
+echo "Waiting for the health endpoint (up to ${WAIT_SECONDS}s)..."
 STARTED_AT=$(date +%s)
 until curl --fail --silent "$HEALTH_URL" >/dev/null 2>&1; do
   if [ "$(( $(date +%s) - STARTED_AT ))" -ge "$WAIT_SECONDS" ]; then
@@ -58,6 +137,6 @@ until curl --fail --silent "$HEALTH_URL" >/dev/null 2>&1; do
   sleep 4
 done
 
-echo "Homebrain is healthy: $(curl --silent "$HEALTH_URL")"
+echo "Homebrain is healthy."
 docker compose ps
 echo "Deploy complete."
