@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# DRAFT ONLY — Homebrain deploy script, run on the Mac home server.
+# DRAFT ONLY — Homebrain deploy script, run on the home server.
 # Idempotent and safe: pulls main (fast-forward only), restarts the
 # Docker stack, waits for the health endpoint, prints status.
 # It never deletes data, never overwrites .env, and never prunes volumes.
 #
 # Usage:
 #   bash scripts/deploy.sh [checkout-path]
-#   HOMEBRAIN_CHECKOUT_PATH=~/projects/homebrain bash scripts/deploy.sh
+#   HOMEBRAIN_CHECKOUT_PATH=<checkout-path> bash scripts/deploy.sh
 #
 # Called by .github/workflows/deploy.yml (self-hosted runner path),
 # or by hand over SSH when testing.
@@ -14,7 +14,8 @@
 set -euo pipefail
 
 REPO_DIR="${1:-${HOMEBRAIN_CHECKOUT_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}}"
-HEALTH_URL="${HOMEBRAIN_HEALTH_URL:-http://localhost:8787/api/v1/health}"
+# HOMEBRAIN_PUBLISH_PORT is the host port from .env. Compose's default applies when it is unset.
+HEALTH_URL="${HOMEBRAIN_HEALTH_URL:-http://127.0.0.1:${HOMEBRAIN_PUBLISH_PORT:-8787}/api/v1/health}"
 WAIT_SECONDS="${HOMEBRAIN_HEALTH_WAIT_SECONDS:-120}"
 
 echo "Deploying Homebrain from: $REPO_DIR"
@@ -32,7 +33,7 @@ if ! grep -q '^HOMEBRAIN_API_TOKEN=[^[:space:]]' .env 2>/dev/null && ! grep -q '
 fi
 
 # --- Pull latest main, fast-forward only ---------------------------
-# --ff-only refuses if the Mac has local commits; that is deliberate —
+# --ff-only refuses if the checkout has local commits; that is deliberate —
 # it stops a deploy rather than silently merging or overwriting work.
 echo "Pulling latest main..."
 git fetch origin main

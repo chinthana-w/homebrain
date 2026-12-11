@@ -1161,11 +1161,22 @@ def load_agent_config() -> tuple[str, str, int, str]:
     return api_base, model, max(60, interval), database_path
 
 
-def load_weather_config() -> tuple[str, str]:
-    timezone = os.getenv("HOMEBRAIN_WEATHER_TIMEZONE", "America/Chicago").strip()
+_HOME_LOCATION_ENV_VARS = (
+    "HOMEBRAIN_WEATHER_LOCATION",
+    "HOMEBRAIN_WEATHER_LATITUDE",
+    "HOMEBRAIN_WEATHER_LONGITUDE",
+)
+_HOME_LOCATION_ERROR = (
+    "Home location is not configured. Set HOMEBRAIN_WEATHER_LOCATION, "
+    "HOMEBRAIN_WEATHER_LATITUDE, and HOMEBRAIN_WEATHER_LONGITUDE in .env."
+)
+
+
+def load_weather_config() -> tuple[str, str] | None:
+    if not any(os.getenv(name, "").strip() for name in _HOME_LOCATION_ENV_VARS):
+        return None
+    timezone = os.getenv("HOMEBRAIN_WEATHER_TIMEZONE", "").strip() or "UTC"
     location, latitude, longitude = load_home_location_config()
-    if not timezone:
-        raise ValueError("Weather location and timezone must not be empty")
     params = urlencode(
         {
             "latitude": latitude,
@@ -1193,14 +1204,16 @@ def load_weather_config() -> tuple[str, str]:
 
 
 def load_home_location_config() -> tuple[str, float, float]:
-    location = os.getenv("HOMEBRAIN_WEATHER_LOCATION", "Austin, TX").strip()
+    location = os.getenv("HOMEBRAIN_WEATHER_LOCATION", "").strip()
+    latitude_raw = os.getenv("HOMEBRAIN_WEATHER_LATITUDE", "").strip()
+    longitude_raw = os.getenv("HOMEBRAIN_WEATHER_LONGITUDE", "").strip()
+    if not location or not latitude_raw or not longitude_raw:
+        raise ValueError(_HOME_LOCATION_ERROR)
     try:
-        latitude = float(os.getenv("HOMEBRAIN_WEATHER_LATITUDE", "30.2672"))
-        longitude = float(os.getenv("HOMEBRAIN_WEATHER_LONGITUDE", "-97.7431"))
+        latitude = float(latitude_raw)
+        longitude = float(longitude_raw)
     except ValueError as exc:
         raise ValueError("Weather latitude and longitude must be numbers") from exc
-    if not location:
-        raise ValueError("Weather location must not be empty")
     if not math.isfinite(latitude) or not -90 <= latitude <= 90:
         raise ValueError("Weather latitude must be between -90 and 90")
     if not math.isfinite(longitude) or not -180 <= longitude <= 180:
@@ -1216,6 +1229,10 @@ def load_builtin_source_configs(
         "stocks",
         os.getenv("HOMEBRAIN_STOCK_SYMBOLS", "SPY, QQQ, DIA"),
     )[2]
+    stocks = (STOCKS_SOURCE_ID, "Market watch", "stocks", stock_symbols, "stocks_source_seeded")
+    # Location-based feeds stay unseeded until the operator sets a home location.
+    if not location.strip():
+        return [stocks]
     return [
         (
             TRAFFIC_SOURCE_ID,
@@ -1224,7 +1241,7 @@ def load_builtin_source_configs(
             "home",
             "traffic_source_seeded",
         ),
-        (STOCKS_SOURCE_ID, "Market watch", "stocks", stock_symbols, "stocks_source_seeded"),
+        stocks,
         (NEWS_SOURCE_ID, f"{location} local news", "news", location, "news_source_seeded"),
         (EVENTS_SOURCE_ID, f"Events near {location}", "events", "25", "events_source_seeded"),
     ]

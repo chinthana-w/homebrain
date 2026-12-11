@@ -1,3 +1,6 @@
-http://homebrain.home.arpa {
-	reverse_proxy homebrain:8787
+# Private LAN name and upstream port. Both come from the proxy's environment.
+# docker-compose.yml sets HOMEBRAIN_LAN_HOST (default homebrain.example.internal)
+# and HOMEBRAIN_PORT (the Homebrain container listen port).
+http://{$HOMEBRAIN_LAN_HOST:homebrain.example.internal} {
+	reverse_proxy homebrain:{$HOMEBRAIN_PORT:8787}
 }

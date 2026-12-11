@@ -1,15 +1,15 @@
 # homebrain
 
-Homebrain is a LAN-first smart-home server entrypoint designed to run on a MacBook and host pluggable modules.
+Homebrain is a LAN-first smart-home server entrypoint designed to run on a home server and host pluggable modules.
 
 ## What this repository provides
 
 - A responsive web dashboard with Overview, Assistant, Data sources, Modules, and Activity sections.
 - A private chat UI powered by the local llama.cpp model.
 - A scheduled analysis agent that fetches enabled data sources, sends bounded snapshots to the local model, and updates a persistent dashboard.
-- Optional read-only connectors for Gmail inbox metadata and selected GitHub repository activity.
-- A default Austin, TX weather feed from Open-Meteo, refreshed with the scheduled analysis.
-- Built-in Austin traffic, market-watch, local-news, and nearby-event sources.
+- Optional read-only connectors for Gmail inbox metadata and selected GitHub repository activity. Credentials are placeholders in `.env.example` and real values stay in the untracked `.env`.
+- Weather, traffic, local news, and nearby events once you set a home location in `.env`. No city is assumed.
+- A market-watch source that does not need a location.
 - A JSON API for dashboard data, data-source management, model chat, health, and module discovery.
 - A `docker-compose.yml` stack for Homebrain and its local services.
 
@@ -19,7 +19,7 @@ Homebrain is a LAN-first smart-home server entrypoint designed to run on a MacBo
 python -m homebrain.server
 ```
 
-Then open `http://<your-macbook-lan-ip>:8787` from devices on your Wi-Fi LAN.
+Then open `http://<lan-host>:<HOMEBRAIN_PORT>` from devices on your Wi-Fi LAN. `<lan-host>` is that machine's address on your network. `HOMEBRAIN_PORT` is the listen port in `.env`; when it is unset, `homebrain/server.py` binds the default in that file.
 
 ## Run full stack with Docker
 
@@ -27,17 +27,21 @@ Then open `http://<your-macbook-lan-ip>:8787` from devices on your Wi-Fi LAN.
 docker compose up -d
 ```
 
-Exposed ports:
+Published host ports are set in `.env` (see `.env.example`). Leave a variable empty to use the neutral default in `docker-compose.yml`:
 
-- `8787` Homebrain web/API gateway
-- `8080` Local LLM (llama.cpp OpenAI-compatible API)
-- `8096` Jellyfin
-- `8081` Pi-hole admin UI (`/admin`)
-- `53/tcp` and `53/udp` Pi-hole DNS
-- `80` LAN-only Homebrain reverse proxy (`homebrain.home.arpa`)
+| Variable | What it publishes |
+|---|---|
+| `HOMEBRAIN_PUBLISH_PORT` | Homebrain web/API gateway. `<HOMEBRAIN_PORT>` in examples below is this value. |
+| `HOMEBRAIN_PORT` | Port the Homebrain process binds inside its container. |
+| `LLAMA_CPP_PUBLISH_PORT` | Local LLM (llama.cpp OpenAI-compatible API) on the host. |
+| `LLAMA_CPP_PORT` | Port llama.cpp binds inside its container. |
+| `JELLYFIN_PUBLISH_PORT` | Jellyfin web UI. |
+| `JELLYFIN_STREAM_PUBLISH_PORT` | Jellyfin streaming port. |
+| `PIHOLE_PUBLISH_PORT` | Pi-hole admin UI (`/admin`). |
+| `PIHOLE_DNS_PORT` | Pi-hole DNS (`tcp` and `udp`). |
+| `HOMEBRAIN_PROXY_PUBLISH_PORT` | LAN-only Caddy reverse proxy. |
 
-Open `http://<your-macbook-lan-ip>:8787` to use the dashboard. Built-in weather,
-traffic, market, news, and event sources are seeded on first start. Add a text
+Open `http://<lan-host>:<HOMEBRAIN_PORT>` to use the dashboard. `<lan-host>` is the server's address on your Wi-Fi LAN. Market quotes are seeded on first start. Weather, traffic, news, and events are seeded only after you set `HOMEBRAIN_WEATHER_LOCATION`, `HOMEBRAIN_WEATHER_LATITUDE`, and `HOMEBRAIN_WEATHER_LONGITUDE` together in `.env`. Add a text
 note, read-only HTTP(S) endpoint, or configure the Gmail/GitHub connectors below in
 **Data sources**. The agent analyzes enabled
 sources every 15 minutes by default; **Analyze now** starts an on-demand run. Its latest
@@ -45,47 +49,44 @@ summary and insights persist across restarts in `./data/homebrain.sqlite3`.
 
 ### Open Homebrain and its modules by name
 
-The Compose stack includes a Caddy reverse proxy for the private LAN hostname
-`http://homebrain.home.arpa/`. To make that name resolve on your network:
+The Compose stack includes a Caddy reverse proxy. The hostname is `HOMEBRAIN_LAN_HOST` in `.env`. When that variable is empty, Caddy serves `http://homebrain.example.internal/`. `homebrain.example.internal` is a documentation name, not a public zone; replace it with a name that exists only on your LAN if you want a different one. To make the name resolve:
 
-1. Reserve the Mac's LAN address in your router's DHCP settings. The record must
-   point to the Mac's current LAN IP, not its Tailscale address.
+1. Reserve the server's LAN address in your router's DHCP settings. The record must
+   point to the LAN address, not the Tailscale address. `<your-tailscale-device>` elsewhere in these docs is the device's MagicDNS name from the Tailscale admin console.
 2. In Pi-hole, open **Local DNS → DNS Records** and add
-   `homebrain.home.arpa` with the Mac's reserved LAN IP.
-3. Configure the router's DHCP DNS setting to hand out Pi-hole's LAN IP, then
+   the hostname from `HOMEBRAIN_LAN_HOST` (default `homebrain.example.internal`) with that reserved LAN address.
+3. Configure the router's DHCP DNS setting to hand out Pi-hole's LAN address, then
    reconnect clients or renew their DHCP leases. Clients using another DNS
    resolver will not resolve this private name.
 4. Start or update the stack with `docker compose up -d`, then open
-   `http://homebrain.home.arpa/`.
+   `http://<HOMEBRAIN_LAN_HOST>/`.
 
 The proxy serves Homebrain over HTTP on the LAN; it does not configure a public
-domain or HTTPS. Do not forward ports 80, 53, or 8081 from the internet. A
+domain or HTTPS. Do not forward the proxy port, the DNS port, or the Pi-hole admin port from the internet. A
 registered public domain needs a domain name and a separately secured remote
-access design; do not point a public DNS record directly at this Mac.
+access design; do not point a public DNS record directly at this server.
 
 The dashboard's **Modules** page links to each configured service. Jellyfin,
-Pi-hole, and the llama.cpp API still use their separately exposed ports; the
+Pi-hole, and the llama.cpp API use the published host ports from `.env`; the
 LLM link opens its OpenAI-compatible models endpoint.
 
-The local model serves chat on `http://localhost:8080/v1`. Chat and analysis
+The local model serves chat on `http://127.0.0.1:<LLAMA_CPP_PUBLISH_PORT>/v1`. Chat and analysis
 requests are sent to the local llama.cpp service, not a hosted AI API. Configure
 `HOMEBRAIN_ANALYSIS_INTERVAL_SECONDS` to change the periodic analysis interval
 (minimum 60 seconds).
 
 Weather uses the free, no-key [Open-Meteo Forecast API](https://open-meteo.com/en/docs)
-with Austin city-center coordinates (30.2672, -97.7431), local Central time, and
-Fahrenheit units. It includes current conditions, the next 12 hours, and a
-three-day outlook. Change `HOMEBRAIN_WEATHER_LOCATION`, `HOMEBRAIN_WEATHER_LATITUDE`,
-`HOMEBRAIN_WEATHER_LONGITUDE`, and `HOMEBRAIN_WEATHER_TIMEZONE` in Compose to use
-a more precise home location. The free API is for non-commercial use; Open-Meteo
+with the coordinates and label you set in `.env`, Fahrenheit units, and
+`HOMEBRAIN_WEATHER_TIMEZONE` (UTC when empty). It includes current conditions, the next 12 hours, and a
+three-day outlook. Until the three location variables are set, Homebrain does not call the weather API and does not seed weather, traffic, news, or events. The free API is for non-commercial use; Open-Meteo
 lists a 10,000-call/day limit, while Homebrain's 15-minute default uses about
 96 calls/day. Weather attribution is shown in Data sources.
 
 ### Traffic, stocks, news, and events
 
-The local news feed uses Google News RSS to search the configured home location
+The local news feed uses Google News RSS to search the home location you configured
 for recent headlines; no key is needed. Traffic samples
-one road segment near the configured home coordinates through the
+one road segment near those coordinates through the
 [TomTom Traffic Flow API](https://developer.tomtom.com/traffic-api/documentation/traffic-flow/flow-segment-data).
 Market quotes use the [Finnhub quote API](https://finnhub.io/); set
 `HOMEBRAIN_STOCK_SYMBOLS` in `.env` to change the default `SPY,QQQ,DIA`
@@ -161,7 +162,7 @@ message bodies, send mail, or modify messages.
    ```
 
 5. From the repository directory, run `python3 -m homebrain.gmail_auth`. Approve
-   access in the browser opened on this Mac. The local callback listens only on
+   access in the browser opened on the home server. The local callback listens only on
    `127.0.0.1`; the script prints a refresh token in your terminal.
 6. Copy that token into `.env` as `HOMEBRAIN_GMAIL_REFRESH_TOKEN=...`. Treat it
    like a password; never paste it into chat or commit it.
@@ -207,7 +208,7 @@ local llama.cpp model.
 The llama.cpp server loads a GGUF model from `./models/model.gguf` on the host.
 Create the `models` directory, place a compatible GGUF model there with that
 filename, then start the stack. The directory is mounted read-only in the
-container. The model endpoint is available at `http://<your-macbook-lan-ip>:8080/v1`.
+container. The model endpoint is available at `http://<lan-host>:<LLAMA_CPP_PUBLISH_PORT>/v1`.
 The selected default is [Qwen3-4B-Instruct-2507 Q4_K_M](https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF), approximately 2.5 GB, served with an 8,192-token context to limit memory use.
 
 ## VS Code coding assistance
@@ -224,7 +225,7 @@ models:
   - name: Homebrain Qwen3 4B
     provider: openai
     model: homebrain-coder
-    apiBase: http://localhost:8080/v1
+    apiBase: http://127.0.0.1:<LLAMA_CPP_PUBLISH_PORT>/v1
     apiKey: not-needed
     roles:
       - chat
@@ -267,7 +268,9 @@ On macOS host:
 3. SSH in from LAN:
 
 ```bash
-ssh <mac-username>@<macbook-lan-ip>
+ssh <host-username>@<lan-host>
 ```
+
+`<host-username>` is the account allowed for Remote Login. `<lan-host>` is the server's LAN address, configured in your router's DHCP reservation, not stored in this repository.
 
 Use environment variable `HOMEBRAIN_MODULES_JSON` (JSON list) to add customized submodules without changing code.

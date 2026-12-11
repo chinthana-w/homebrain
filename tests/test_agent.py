@@ -73,14 +73,14 @@ class SourceValidationTests(unittest.TestCase):
     def test_live_feed_sources_are_normalized_and_bounded(self) -> None:
         self.assertEqual(validate_source("Traffic", "traffic", "HOME"), ("Traffic", "traffic", "home"))
         self.assertEqual(
-            validate_source("Traffic", "traffic", "30.2672, -97.7431"),
-            ("Traffic", "traffic", "30.2672,-97.7431"),
+            validate_source("Traffic", "traffic", "1.25, -2.5"),
+            ("Traffic", "traffic", "1.25,-2.5"),
         )
         self.assertEqual(
             validate_source("Markets", "stocks", "spy, qqq, DIA"),
             ("Markets", "stocks", "SPY, QQQ, DIA"),
         )
-        self.assertEqual(validate_source("News", "news", "Austin, TX"), ("News", "news", "Austin, TX"))
+        self.assertEqual(validate_source("News", "news", "Example City"), ("News", "news", "Example City"))
         self.assertEqual(validate_source("Events", "events", "025"), ("Events", "events", "25"))
         for source_type, value in (
             ("traffic", "91,0"),
@@ -95,7 +95,15 @@ class SourceValidationTests(unittest.TestCase):
 
     def test_traffic_fetch_formats_one_nearby_segment(self) -> None:
         with (
-            patch.dict(os.environ, {"HOMEBRAIN_TRAFFIC_API_KEY": "traffic-key"}),
+            patch.dict(
+                os.environ,
+                {
+                    "HOMEBRAIN_TRAFFIC_API_KEY": "traffic-key",
+                    "HOMEBRAIN_WEATHER_LOCATION": "Example City",
+                    "HOMEBRAIN_WEATHER_LATITUDE": "1.25",
+                    "HOMEBRAIN_WEATHER_LONGITUDE": "-2.5",
+                },
+            ),
             patch(
                 "homebrain.agent._read_provider_json",
                 return_value={
@@ -111,11 +119,11 @@ class SourceValidationTests(unittest.TestCase):
         ):
             snapshot = _fetch_traffic_source("home")
 
-        self.assertIn("Austin, TX", snapshot)
+        self.assertIn("Example City", snapshot)
         self.assertIn("25 km/h", snapshot)
         self.assertIn("50% below free-flow speed", snapshot)
         query = parse_qs(urlsplit(provider_request.call_args.args[0].full_url).query)
-        self.assertEqual(query["point"], ["30.2672,-97.7431"])
+        self.assertEqual(query["point"], ["1.25,-2.5"])
         self.assertEqual(query["key"], ["traffic-key"])
 
     def test_stock_fetch_formats_quotes_and_timestamps(self) -> None:
@@ -149,17 +157,17 @@ class SourceValidationTests(unittest.TestCase):
         with patch(
             "homebrain.agent._read_provider_xml",
             return_value=ElementTree.fromstring(
-                "<rss><channel><item><title>Austin transit update</title>"
+                "<rss><channel><item><title>Example transit update</title>"
                 "<source>example.test</source><pubDate>Thu, 12 Nov 2026 12:00:00 GMT</pubDate>"
                 "<link>https://example.test/article</link></item></channel></rss>"
             ),
         ) as provider_request:
-            snapshot = _fetch_news_source("Austin, TX")
+            snapshot = _fetch_news_source("Example City")
 
         self.assertIn("unverified", snapshot)
-        self.assertIn("Austin transit update", snapshot)
+        self.assertIn("Example transit update", snapshot)
         query = parse_qs(urlsplit(provider_request.call_args.args[0].full_url).query)
-        self.assertEqual(query["q"], ["Austin, TX"])
+        self.assertEqual(query["q"], ["Example City"])
         self.assertNotIn("key", query)
 
     def test_events_fetch_uses_home_location_and_radius(self) -> None:
@@ -168,9 +176,9 @@ class SourceValidationTests(unittest.TestCase):
                 os.environ,
                 {
                     "HOMEBRAIN_TICKETMASTER_API_KEY": "events-key",
-                    "HOMEBRAIN_WEATHER_LOCATION": "Austin, TX",
-                    "HOMEBRAIN_WEATHER_LATITUDE": "30.2672",
-                    "HOMEBRAIN_WEATHER_LONGITUDE": "-97.7431",
+                    "HOMEBRAIN_WEATHER_LOCATION": "Example City",
+                    "HOMEBRAIN_WEATHER_LATITUDE": "1.25",
+                    "HOMEBRAIN_WEATHER_LONGITUDE": "-2.5",
                 },
             ),
             patch(
@@ -184,7 +192,7 @@ class SourceValidationTests(unittest.TestCase):
                                 "url": "https://example.test/event",
                                 "_embedded": {
                                     "venues": [
-                                        {"name": "Moody Center", "city": {"name": "Austin"}}
+                                        {"name": "Example Hall", "city": {"name": "Example City"}}
                                     ]
                                 },
                             }
@@ -195,11 +203,11 @@ class SourceValidationTests(unittest.TestCase):
         ):
             snapshot = _fetch_events_source("25")
 
-        self.assertIn("within 25 miles of Austin, TX", snapshot)
+        self.assertIn("within 25 miles of Example City", snapshot)
         self.assertIn("Local concert", snapshot)
-        self.assertIn("Moody Center, Austin", snapshot)
+        self.assertIn("Example Hall, Example City", snapshot)
         query = parse_qs(urlsplit(provider_request.call_args.args[0].full_url).query)
-        self.assertEqual(query["latlong"], ["30.2672,-97.7431"])
+        self.assertEqual(query["latlong"], ["1.25,-2.5"])
         self.assertEqual(query["radius"], ["25"])
         self.assertEqual(query["apikey"], ["events-key"])
 
@@ -284,15 +292,15 @@ class SourceValidationTests(unittest.TestCase):
 
     def test_github_token_is_sent_only_as_a_bearer_header(self) -> None:
         with (
-            patch.dict(os.environ, {"HOMEBRAIN_GITHUB_TOKEN": "ghp_private"}),
+            patch.dict(os.environ, {"HOMEBRAIN_GITHUB_TOKEN": "test-github-token"}),
             patch("homebrain.agent._read_provider_json", return_value=[]) as provider_request,
         ):
             _github_request("https://api.github.com/repos/octo/homebrain/issues")
 
         request = provider_request.call_args.args[0]
         self.assertEqual(request.get_method(), "GET")
-        self.assertEqual(request.get_header("Authorization"), "Bearer ghp_private")
-        self.assertNotIn("ghp_private", request.full_url)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-github-token")
+        self.assertNotIn("test-github-token", request.full_url)
 
     def test_dashboard_output_is_validated_and_bounded(self) -> None:
         result = _validate_dashboard(
@@ -324,23 +332,49 @@ class SourceValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, f"maximum of {MAX_SOURCES}"):
                 store.add_source("Extra note", "text", "Another note.")
 
-    def test_weather_defaults_to_austin_in_central_time_and_fahrenheit(self) -> None:
+    def test_weather_is_unconfigured_until_a_home_location_is_set(self) -> None:
         with patch.dict(
             os.environ,
             {
-                "HOMEBRAIN_WEATHER_LOCATION": "Austin, TX",
-                "HOMEBRAIN_WEATHER_LATITUDE": "30.2672",
-                "HOMEBRAIN_WEATHER_LONGITUDE": "-97.7431",
-                "HOMEBRAIN_WEATHER_TIMEZONE": "America/Chicago",
+                "HOMEBRAIN_WEATHER_LOCATION": "",
+                "HOMEBRAIN_WEATHER_LATITUDE": "",
+                "HOMEBRAIN_WEATHER_LONGITUDE": "",
+                "HOMEBRAIN_WEATHER_TIMEZONE": "",
+                "HOMEBRAIN_TRAFFIC_API_KEY": "traffic-key",
+            },
+        ):
+            self.assertIsNone(load_weather_config())
+            with self.assertRaisesRegex(ValueError, "not configured"):
+                _fetch_traffic_source("home")
+
+    def test_weather_uses_configured_location_and_defaults_timezone_to_utc(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "HOMEBRAIN_WEATHER_LOCATION": "Example City",
+                "HOMEBRAIN_WEATHER_LATITUDE": "1.25",
+                "HOMEBRAIN_WEATHER_LONGITUDE": "-2.5",
+                "HOMEBRAIN_WEATHER_TIMEZONE": "",
             },
         ):
             location, url = load_weather_config()
-        self.assertEqual(location, "Austin, TX")
+        self.assertEqual(location, "Example City")
         query = parse_qs(urlsplit(url).query)
-        self.assertEqual(query["latitude"], ["30.2672"])
-        self.assertEqual(query["longitude"], ["-97.7431"])
-        self.assertEqual(query["timezone"], ["America/Chicago"])
+        self.assertEqual(query["latitude"], ["1.25"])
+        self.assertEqual(query["longitude"], ["-2.5"])
+        self.assertEqual(query["timezone"], ["UTC"])
         self.assertEqual(query["temperature_unit"], ["fahrenheit"])
+
+    def test_partial_home_location_is_rejected(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "HOMEBRAIN_WEATHER_LOCATION": "Example City",
+                "HOMEBRAIN_WEATHER_LATITUDE": "",
+                "HOMEBRAIN_WEATHER_LONGITUDE": "",
+            },
+        ), self.assertRaisesRegex(ValueError, "not configured"):
+            load_weather_config()
 
     def test_analysis_interval_defaults_to_fifteen_minutes(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
@@ -350,7 +384,7 @@ class SourceValidationTests(unittest.TestCase):
     def test_weather_formatter_includes_current_and_forecast_context(self) -> None:
         snapshot = _format_weather_response(
             {
-                "timezone": "America/Chicago",
+                "timezone": "UTC",
                 "current": {
                     "time": "2026-11-12T10:00",
                     "temperature_2m": 72,
@@ -379,9 +413,9 @@ class SourceValidationTests(unittest.TestCase):
                     "sunset": ["2026-11-12T17:30"],
                 },
             },
-            "Austin, TX",
+            "Example City",
         )
-        self.assertIn("Austin, TX", snapshot)
+        self.assertIn("Example City", snapshot)
         self.assertIn("light rain", snapshot)
         self.assertIn("precipitation chance 80%", snapshot)
         self.assertIn("sunset 2026-11-12T17:30", snapshot)
@@ -418,19 +452,19 @@ class AnalysisAgentTests(unittest.TestCase):
         self.assertIn("Add a data source", dashboard["dashboard"]["headline"])
 
     def test_weather_source_is_seeded_once_and_respects_user_changes(self) -> None:
-        self.store.ensure_weather_source("Austin Weather", "https://example.test/first")
+        self.store.ensure_weather_source("Example Weather", "https://example.test/first")
         self.store.set_source_enabled(WEATHER_SOURCE_ID, False)
-        self.store.ensure_weather_source("Austin, TX Weather", "https://example.test/updated")
+        self.store.ensure_weather_source("Example City Weather", "https://example.test/updated")
         source = self.store.list_sources()[0]
-        self.assertEqual(source["name"], "Austin, TX Weather")
+        self.assertEqual(source["name"], "Example City Weather")
         self.assertEqual(source["value"], "https://example.test/updated")
         self.assertFalse(source["enabled"])
         self.store.delete_source(WEATHER_SOURCE_ID)
-        self.store.ensure_weather_source("Austin Weather", "https://example.test/again")
+        self.store.ensure_weather_source("Example Weather", "https://example.test/again")
         self.assertEqual(self.store.list_sources(), [])
 
     def test_live_sources_are_seeded_once_with_default_watchlist(self) -> None:
-        configs = load_builtin_source_configs("Austin, TX")
+        configs = load_builtin_source_configs("Example City")
         for source_id, name, source_type, value, seed_key in configs:
             self.store.ensure_builtin_source(source_id, source_type, name, value, seed_key)
 
@@ -451,6 +485,10 @@ class AnalysisAgentTests(unittest.TestCase):
         for source_id, name, source_type, value, seed_key in configs:
             self.store.ensure_builtin_source(source_id, source_type, name, value, seed_key)
         self.assertNotIn(NEWS_SOURCE_ID, {source["id"] for source in self.store.list_sources()})
+
+    def test_location_feeds_are_not_seeded_without_a_home_location(self) -> None:
+        configs = load_builtin_source_configs("")
+        self.assertEqual([item[2] for item in configs], ["stocks"])
 
     def test_run_analyzes_sources_and_persists_dashboard(self) -> None:
         self.store.add_source("Kitchen sensor", "text", "Temperature is 21 C.")

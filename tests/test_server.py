@@ -22,6 +22,10 @@ from homebrain.server import (
 class LoadModulesTests(unittest.TestCase):
     def tearDown(self) -> None:
         os.environ.pop("HOMEBRAIN_MODULES_JSON", None)
+        os.environ.pop("LLAMA_CPP_PORT", None)
+        os.environ.pop("LLAMA_CPP_PUBLISH_PORT", None)
+        os.environ.pop("JELLYFIN_PUBLISH_PORT", None)
+        os.environ.pop("PIHOLE_PUBLISH_PORT", None)
 
     def test_defaults_are_present(self) -> None:
         modules = load_modules()
@@ -54,6 +58,25 @@ class LoadModulesTests(unittest.TestCase):
                 os.environ, {"HOMEBRAIN_MODULES_JSON": json.dumps([item])}
             ), self.assertRaises(ValueError):
                 load_modules()
+
+    def test_published_ports_follow_environment(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "LLAMA_CPP_PORT": "18080",
+                "LLAMA_CPP_PUBLISH_PORT": "18081",
+                "JELLYFIN_PUBLISH_PORT": "19096",
+                "PIHOLE_PUBLISH_PORT": "18082",
+            },
+        ):
+            modules = {module["id"]: module for module in load_modules()}
+        self.assertEqual(modules["llm"]["endpoint"], "http://llama-cpp:18080/v1")
+        self.assertEqual(modules["llm"]["public_port"], 18081)
+        self.assertEqual(modules["jellyfin"]["public_port"], 19096)
+        self.assertEqual(modules["jellyfin"]["endpoint"], "http://jellyfin:8096")
+        self.assertEqual(modules["pihole"]["public_port"], 18082)
+        with patch.dict(os.environ, {"JELLYFIN_PUBLISH_PORT": "nope"}), self.assertRaises(ValueError):
+            load_modules()
 
 
 class BridgeTests(unittest.TestCase):
@@ -197,7 +220,7 @@ class HTTPAPITests(unittest.TestCase):
         public = _public_source(
             {
                 "id": "weather-source",
-                "name": "Austin, TX",
+                "name": "Example City",
                 "type": "weather",
                 "value": "https://api.open-meteo.com/v1/forecast?latitude=30&secret=value",
                 "enabled": True,
@@ -209,7 +232,7 @@ class HTTPAPITests(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(public))
 
     def test_live_source_metadata_explains_configured_target(self) -> None:
-        with patch.dict(os.environ, {"HOMEBRAIN_WEATHER_LOCATION": "Austin, TX"}):
+        with patch.dict(os.environ, {"HOMEBRAIN_WEATHER_LOCATION": "Example City"}):
             traffic = _public_source(
                 {"id": "1", "name": "Traffic", "type": "traffic", "value": "home", "enabled": True}
             )
@@ -217,7 +240,7 @@ class HTTPAPITests(unittest.TestCase):
                 {"id": "2", "name": "Markets", "type": "stocks", "value": "SPY, QQQ", "enabled": True}
             )
             news = _public_source(
-                {"id": "3", "name": "News", "type": "news", "value": "Austin, TX", "enabled": True}
+                {"id": "3", "name": "News", "type": "news", "value": "Example City", "enabled": True}
             )
             events = _public_source(
                 {"id": "4", "name": "Events", "type": "events", "value": "25", "enabled": True}
@@ -225,8 +248,8 @@ class HTTPAPITests(unittest.TestCase):
 
         self.assertEqual(traffic["location"], "Traffic near home")
         self.assertEqual(stocks["location"], "Symbols · SPY, QQQ")
-        self.assertEqual(news["location"], "News · Austin, TX")
-        self.assertEqual(events["location"], "Within 25 mi of Austin, TX")
+        self.assertEqual(news["location"], "News · Example City")
+        self.assertEqual(events["location"], "Within 25 mi of Example City")
         for public in (traffic, stocks, news, events):
             self.assertNotIn("value", public)
 

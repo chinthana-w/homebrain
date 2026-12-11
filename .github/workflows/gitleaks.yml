@@ -1,0 +1,54 @@
+# Secret scanning on push and pull request.
+# gitleaks-action scans the commits in the event, with fetch-depth 0 so it
+# can see that range. It does not fail the build on leaks that remain in
+# older history outside the push or pull request.
+# Comments and the SARIF artifact are off so a finding is not pasted publicly.
+# This repository is a personal account, so GITLEAKS_LICENSE is not required.
+
+name: gitleaks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          GITLEAKS_ENABLE_SUMMARY: "true"
+
+  gitignore-env:
+    name: gitignore env files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Reject tracked dotenv files and confirm ignore rules
+        run: |
+          set -euo pipefail
+          tracked=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$' || true)
+          if [ -n "$tracked" ]; then
+            echo "Tracked .env files are not allowed, except .env.example:"
+            printf '%s\n' "$tracked"
+            exit 1
+          fi
+          git check-ignore -q .env
+          git check-ignore -q .env.local
+          git check-ignore -q .env.production
+          git check-ignore -q .env.development.local
+          if git check-ignore -q .env.example; then
+            echo ".env.example must stay committable"
+            exit 1
+          fi
+          echo "gitignore covers .env files and .env.example stays tracked."
