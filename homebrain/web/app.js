@@ -440,15 +440,15 @@ byId("source-type").addEventListener("change", (event) => {
     url: ["Web address", "https://example.com/feed.json", "Public or local HTTP(S) text endpoints. GET only, without credentials or redirects."],
     gmail: ["Mailbox", "inbox", "Reads headers and labels for at most 20 recent inbox messages. Configure Google OAuth in the local .env file first; no message bodies are read."],
     github: ["Repositories", "owner/repo, owner/repo", "Enter up to five owner/repository names. Reads issue, pull-request, and release metadata only. Configure an optional fine-grained token in .env for private repos."],
-    traffic: ["Traffic point", "home or 1.25,-2.5", "Samples one nearby road segment. Use home coordinates or latitude,longitude. Requires a TomTom API key in .env."],
+    traffic: ["Traffic point", "home or latitude,longitude", "Samples one nearby road segment. Use home to follow HOMEBRAIN_WEATHER_LATITUDE and HOMEBRAIN_WEATHER_LONGITUDE from .env, or enter latitude,longitude. Requires a TomTom API key in .env."],
     stocks: ["Stock symbols", "SPY, QQQ, DIA", "Enter up to eight symbols. Requires a Finnhub API key in .env; free-plan quotes may be delayed. Quotes are informational, not financial advice."],
-    news: ["Location or search", "Example City", "Searches recent headlines via Google News RSS; no API key required. Headlines are not independently verified."],
+    news: ["Location or search", "City or search terms", "Searches recent headlines via Google News RSS; no API key required. Headlines are not independently verified."],
     events: ["Radius (miles)", "25", "Searches Ticketmaster events within 1–100 miles of your configured home coordinates. Requires a Ticketmaster API key in .env."]
   };
   const [label, placeholder, hint] = fields[type] || fields.text;
   byId("source-value-label").textContent = label;
   valueField.placeholder = placeholder;
-  const defaults = { gmail: "inbox", traffic: "home", stocks: "SPY, QQQ, DIA", news: "Example City", events: "25" };
+  const defaults = { gmail: "inbox", traffic: "home", stocks: "SPY, QQQ, DIA", news: "", events: "25" };
   const previousDefault = valueField.dataset.defaultValue || "";
   if (type === "gmail") valueField.value = "inbox";
   else if (!valueField.value || valueField.value === previousDefault) valueField.value = defaults[type] || "";

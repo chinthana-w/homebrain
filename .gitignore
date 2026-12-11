@@ -151,6 +151,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
@@ -160,6 +162,7 @@ env.bak/
 venv.bak/
 /models/
 /data/
+/media/
 
 # Spyder project settings
 .spyderproject
